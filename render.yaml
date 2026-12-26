@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: dummy-content-checker
+    runtime: docker
+    plan: free
+    region: singapore
+    envVars:
+      - key: APP_USERNAME
+        value: admin
+      - key: APP_PASSWORD
+        generateValue: true
+      - key: APP_DATA_DIR
+        value: /data
