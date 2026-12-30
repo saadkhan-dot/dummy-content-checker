@@ -8,3 +8,5 @@ htaccess
 *.log
 .env
 .env.*
+demo-site/
+render.yaml

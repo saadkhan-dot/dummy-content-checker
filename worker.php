@@ -8,6 +8,7 @@ require_once __DIR__ . '/includes/storage_helper.php';
 require_once __DIR__ . '/includes/sitemap_helper.php';
 require_once __DIR__ . '/includes/checker_helper.php';
 require_once __DIR__ . '/includes/dummy_content_helper.php';
+require_once __DIR__ . '/includes/form_name_helper.php';
 require_once __DIR__ . '/includes/wordpress_helper.php';
 
 // Set up error logging
@@ -434,6 +435,7 @@ function buildCheckedPageEntry($projectId, $url, array $fetchResult, array &$cou
         $counters['js_rendered']++;
         logMessage($projectId, 'WARNING', "JS-rendered shell detected on: {$url}");
     } else {
+        $checkData['forms'] = detectForms((string)$fetchResult['content']);
         $loremData = detectDummyContent($fetchResult['content'], $url, $ignored);
         if ($loremData['found']) {
             $checkData['status'] = 'lorem_found';

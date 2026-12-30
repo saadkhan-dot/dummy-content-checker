@@ -22,6 +22,7 @@ try {
     require_once __DIR__ . '/includes/sitemap_helper.php';
     require_once __DIR__ . '/includes/dummy_content_helper.php';
     require_once __DIR__ . '/includes/wordpress_helper.php';
+    require_once __DIR__ . '/includes/form_name_helper.php';
 
     // Initialize configurable persistent data directories (APP_DATA_DIR or ./data)
     initAppDataDirectories(__DIR__);
@@ -51,7 +52,19 @@ try {
     // Route the request
     $action = $_GET['action'] ?? $_POST['action'] ?? 'list';
 
+    // In public mode, a scan can only be opened or changed by the browser that started it.
+    if (isPublicMode() && !in_array($action, ['start', 'list'], true)) {
+        $requested = $_POST['project_id'] ?? $_GET['project_id'] ?? null;
+        $sameId = !isset($_POST['project_id'], $_GET['project_id']) || $_POST['project_id'] === $_GET['project_id'];
+        if (!$sameId || !isValidProjectId($requested) || !publicOwnsProject(loadProject($requested) ?: null)) {
+            respondError('Project not found', 404);
+        }
+    }
+
     switch ($action) {
+        case 'forms':
+            handleForms();
+            break;
         case 'start':
             handleStart();
             break;
@@ -108,7 +121,7 @@ function handleStart() {
     $sitemapUrl = $_POST['sitemap_url'] ?? null;
     $wpKey = trim((string)($_POST['wp_key'] ?? ''));
     $requestedProjectId = $_POST['project_id'] ?? null;
-    if ($requestedProjectId === '') {
+    if ($requestedProjectId === '' || isPublicMode()) {
         $requestedProjectId = null;
     }
 
@@ -176,6 +189,21 @@ function handleRecheck() {
 }
 
 function launchScan($websiteUrl, $projectName, $sitemapUrl, $useSitemap, $requestedProjectId, string $wpKey) {
+    if (isPublicMode()) {
+        $active = 0;
+        foreach (glob(PROJECTS_DIR . '/*.json') ?: [] as $file) {
+            $id = basename($file, '.json');
+            if (isValidProjectId($id) && in_array(loadProject($id)['status'] ?? null, ACTIVE_SCAN_STATUSES, true)) {
+                recoverStaleProjectIfNeeded($id);
+                $active += in_array(loadProject($id)['status'] ?? null, ACTIVE_SCAN_STATUSES, true) ? 1 : 0;
+            }
+        }
+        $blocked = publicScanBlocked(DATA_DIR, $active);
+        if ($blocked !== '') {
+            respondError($blocked, 429);
+        }
+    }
+
     $created = createProjectIfNoDuplicate(
         $websiteUrl,
         $projectName,
@@ -192,13 +220,18 @@ function launchScan($websiteUrl, $projectName, $sitemapUrl, $useSitemap, $reques
     }
 
     $projectId = $created['project_id'];
-    if ($wpKey !== '') {
+    if ($wpKey !== '' || isPublicMode()) {
         $saved = updateProject($projectId, function ($proj) use ($wpKey) {
-            $proj['wp_key'] = $wpKey;
+            if ($wpKey !== '') {
+                $proj['wp_key'] = $wpKey;
+            }
+            if (isPublicMode()) {
+                $proj['owner'] = hash('sha256', publicVisitorId());
+            }
             return $proj;
         });
         if (!$saved['ok']) {
-            respondError('Failed to save the WordPress connection', 500);
+            respondError('Failed to save the scan settings', 500);
         }
     }
     logMessage($projectId, 'INFO', "Project '{$projectName}' created for: {$websiteUrl}");
@@ -250,7 +283,7 @@ function handleStatus() {
 
     // The connection key stays on the server.
     $project['wp_connected'] = !empty($project['wp_key']);
-    unset($project['wp_key']);
+    unset($project['wp_key'], $project['owner']);
 
     // Load recent logs
     $logs = loadRecentLogs($projectId, 20);
@@ -258,6 +291,31 @@ function handleStatus() {
     respondSuccess([
         'project' => $project,
         'logs' => $logs
+    ]);
+}
+
+/**
+ * Forms found by a scan, with name suggestions
+ */
+function handleForms() {
+    $projectId = $_GET['project_id'] ?? null;
+    if (!isValidProjectId($projectId)) {
+        respondError('Invalid project ID', 400);
+    }
+    recoverStaleProjectIfNeeded($projectId);
+    $project = loadProject($projectId);
+    if (!$project) {
+        respondError('Project not found', 404);
+    }
+    $results = $project['results'] ?? [];
+    $progress = $project['progress'] ?? [];
+    respondSuccess([
+        'status' => $project['status'],
+        'website_url' => $project['website_url'],
+        'error' => $project['error'] ?? null,
+        'pages_checked' => count($results),
+        'pages_missed' => (int)($progress['errors'] ?? 0) + (int)($progress['cf_blocked'] ?? 0) + (int)($progress['js_rendered'] ?? 0),
+        'forms' => groupForms($results),
     ]);
 }
 
@@ -281,7 +339,7 @@ function handleList() {
                     $data = $recovery['project'];
                 }
             }
-            if ($data) {
+            if ($data && (!isPublicMode() || publicOwnsProject($data))) {
                 // Only include summary data
                 $projects[] = [
                     'id' => $data['id'],

@@ -20,8 +20,20 @@ Open http://127.0.0.1:8000 and log in. For an online server, see DEPLOYMENT.md.
 Without a key the scan still works, but WordPress gets no report and pages missing from the sitemap can be missed.
 The website must be public: this server refuses local addresses such as localhost.
 
+## Form names
+
+Open the Form names tab and enter a website. Each scan also lists the forms it finds, flags names like "Test Form", and suggests a better one. Renaming needs the Form Name Fixer plugin in WordPress.
+Only names printed in the page's HTML can be checked. Elementor prints them; many other form tools do not.
+
+`demo-site/` is a static website with 28 test forms on 14 pages.
+
+## Without a password
+
+Set `APP_PUBLIC=1` to remove the login. Anyone can then scan, but each browser sees only its own scans, with at most 2 scans at a time and 30 an hour in total. Remove the variable to bring the password back.
+
 ## Where things are
 
+- `includes/form_name_helper.php`: finds forms. The naming rules in `includes/form_names/` are copies from the plugin.
 - `includes/dummy_content_helper.php`: the detection rules. Add new phrases or domains here.
 - `includes/wordpress_helper.php`: the signed connection to the plugin.
 - `tests/`: run `php tests/dummy_content_test.php`.

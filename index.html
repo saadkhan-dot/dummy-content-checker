@@ -1518,6 +1518,21 @@
 
       .scan-panel form > .wp-key-field { grid-column:1 / 3;grid-row:2; }
       .scan-panel form > #submitBtn { grid-column:3;grid-row:1; }
+      .fn-start { display:grid;grid-template-columns:1fr auto;gap:12px;align-items:end;margin-bottom:16px; }
+      .fn-start .deploy-submit { width:auto;margin:0;padding-inline:22px; }
+      .fn-pick { max-width:420px;margin-bottom:16px; }
+      .fn-pick select { appearance:auto; }
+      .fn-pick select option { color:#111;background:#fff; }
+      .fn-scroll { overflow-x:auto;background:#0b1118;border:1px solid var(--border);border-radius:12px; }
+      html.light .fn-scroll { background:#fff; }
+      .fn-table { width:100%;min-width:820px;border-collapse:collapse;font-size:13px; }
+      .fn-table th,.fn-table td { text-align:left;vertical-align:top;padding:12px 14px;border-bottom:1px solid var(--border);overflow-wrap:anywhere; }
+      .fn-table th { font-size:11px;color:var(--text-secondary); }
+      .fn-table tr:last-child td { border-bottom:0; }
+      .fn-table small { display:block;margin-top:4px;color:var(--text-tertiary);font-size:11px; }
+      .fn-table a { color:var(--accent); }
+      .fn-bad { color:var(--error);font-weight:700; }
+      .fn-new { color:var(--success);font-weight:700; }
       .wp-key-field small { display:block;margin-top:6px;font-size:11px;color:var(--text-tertiary); }
       .dc-verdict { display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border-radius:10px;font-size:12px;font-weight:700;margin-bottom:10px; }
       .dc-verdict small { display:block;font-weight:500;font-size:11px;margin-top:3px;overflow-wrap:anywhere; }
@@ -1528,6 +1543,10 @@
       .dc-type { display:flex;justify-content:space-between;gap:8px;padding:8px 11px;border-radius:9px;font-size:11px;font-weight:600; }
       .dc-tag { display:inline-block;padding:1px 7px;border-radius:999px;margin-right:6px; }
       @media (max-width:680px) {
+        .fn-start { grid-template-columns:1fr; }
+        .top-nav .side-link { padding-inline:7px;font-size:11px; }
+        .top-nav .side-link i { display:none; }
+        .top-nav { gap:0; }
         .scan-panel form > .wp-key-field,.scan-panel form > #submitBtn { grid-column:auto;grid-row:auto; }
         .dc-types { grid-template-columns:repeat(2,minmax(0,1fr)); }
       }
@@ -1568,6 +1587,7 @@
           <nav class="top-nav" aria-label="Main navigation">
             <a class="side-link active" href="#dashboard" data-view="dashboard" onclick="showView('dashboard');return false;"><i class="fas fa-house"></i> Dashboard</a>
             <a class="side-link" href="#history" data-view="history" onclick="showView('history');return false;"><i class="fas fa-clock-rotate-left"></i> History</a>
+            <a class="side-link" href="#forms" data-view="forms" onclick="showView('forms');return false;"><i class="fas fa-list-check"></i> Form names</a>
             <a class="side-link" href="#analytics" data-view="analytics" onclick="showView('analytics');return false;"><i class="fas fa-chart-line"></i> Analytics</a>
           </nav>
           <div class="topbar-title">Workspace <span style="color:var(--text-tertiary);font-weight:400;">/ Dashboard</span></div>
@@ -1696,6 +1716,16 @@
             </div>
           </section>
           </section>
+          <section id="forms" class="view">
+            <div class="view-heading"><h1>Form name checker</h1><p>Finds the forms on a website, flags names like “Test Form” or “Form 10001”, and suggests a better name from the heading, button and fields.</p></div>
+            <form id="formNameForm" class="fn-start">
+              <div><label class="deploy-label" for="fnUrl">Website URL</label><input class="deploy-input" id="fnUrl" type="url" required placeholder="https://example.com"></div>
+              <button type="submit" id="fnSubmit" class="deploy-submit"><span>Check form names</span></button>
+            </form>
+            <div id="fnPick" class="fn-pick" hidden><label class="deploy-label" for="fnProject">Show results for</label><select class="deploy-input" id="fnProject"></select></div>
+            <div id="fnResult" aria-live="polite"></div>
+          </section>
+
           <section id="analytics" class="view">
             <div class="view-heading"><h1>Analytics</h1><p>A clear view of findings and scan activity across your projects.</p></div>
             <div id="analyticsContent" class="analytics-grid"></div>
@@ -1789,8 +1819,86 @@
           document.getElementById("historyPageSubtitle").textContent = "Browse and manage every saved website scan.";
         }
         if (view === "analytics") renderAnalytics(allProjects);
+        if (view === "forms") openForms();
+        if (location.hash !== "#" + view) history.replaceState(null, "", "#" + view);
         window.scrollTo({top:0,behavior:"smooth"});
       }
+
+      /* ── Form names ── */
+      let formsProject = "";
+      let formsTimer = null;
+      function openForms() {
+        const pick = document.getElementById("fnProject");
+        const list = allProjects.filter((p) => p.status !== "failed" || p.id === formsProject);
+        if (!list.some((p) => p.id === formsProject)) formsProject = list.length ? list[0].id : "";
+        pick.innerHTML = list.map((p) => `<option value="${esc(p.id)}"${p.id === formsProject ? " selected" : ""}>${esc(p.website_url)} (${esc(p.created_at)})</option>`).join("");
+        document.getElementById("fnPick").hidden = !list.length;
+        if (formsProject) loadForms();
+        else document.getElementById("fnResult").innerHTML = "";
+      }
+      async function loadForms() {
+        clearTimeout(formsTimer);
+        const id = formsProject;
+        const box = document.getElementById("fnResult");
+        try {
+          const d = await (await fetch(`${API_URL}?action=forms&project_id=${encodeURIComponent(id)}`)).json();
+          if (id !== formsProject) return;
+          if (!d.success) {
+            box.innerHTML = `<div class="dc-verdict dc-amber"><div>${esc(d.error)}</div></div>`;
+            return;
+          }
+          box.innerHTML = buildForms(d.data);
+          if (ACTIVE.has(d.data.status)) formsTimer = setTimeout(loadForms, 2500);
+        } catch (e) {
+          if (id === formsProject) box.innerHTML = `<div class="dc-verdict dc-amber"><div>The result could not be loaded. Please try again.</div></div>`;
+        }
+      }
+      function buildForms(d) {
+        const running = ACTIVE.has(d.status);
+        const bad = d.forms.filter((f) => f.state === "bad").length;
+        const count = d.forms.length;
+        const pages = `${d.pages_checked} ${d.pages_checked === 1 ? "page" : "pages"} read`;
+        let color = "amber";
+        let head = "Checking…";
+        if (d.status === "failed") head = "This check did not finish";
+        else if (bad) { color = "red"; head = `${bad} of ${count} ${count === 1 ? "form needs" : "forms need"} a better name`; }
+        else if (!running && !count) head = "No forms found";
+        else if (!running && d.forms.some((f) => f.state === "unknown")) head = `${count} ${count === 1 ? "form" : "forms"} found, but some names are not visible from outside`;
+        else if (!running && !d.pages_missed) { color = "green"; head = count === 1 ? "The form has a good name" : `All ${count} forms have good names`; }
+        else if (!running) head = "The names found are good, but some pages were not checked";
+        const notes = [d.error, running && d.pages_checked ? `Still checking. ${pages} so far.` : pages, d.pages_missed ? `${d.pages_missed} could not be checked.` : ""].filter(Boolean);
+        const link = (u) => { let t = u; try { const x = new URL(u); t = x.pathname + x.search; } catch (e) {} return /^https?:/i.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>` : esc(t); };
+        const rows = d.forms.map((f) => {
+          const now = f.name ? esc(f.name) : f.state === "unknown" ? "Not visible" : "No name";
+          const next = f.state === "good" ? "Keep this name" : f.suggestion ? `<span class="fn-new">${esc(f.suggestion)}</span>` : "No suggestion";
+          const clues = [f.heading && `Heading: ${f.heading}`, f.button && `Button: ${f.button}`, f.fields.length && `Fields: ${f.fields.join(", ")}`].filter(Boolean).map((c) => esc(c)).join("<br>");
+          return `<tr><td><span class="${f.state === "bad" ? "fn-bad" : ""}">${now}</span><small>${esc(f.problem)}</small></td><td>${next}<small>${esc(f.reason)}</small></td><td>${clues}</td><td>${f.pages.slice(0, 3).map(link).join("<br>")}${f.pages.length > 3 ? `<small>and ${f.pages.length - 3} more</small>` : ""}</td></tr>`;
+        }).join("");
+        return `<div class="dc-verdict dc-${color}"><div>${head}${notes.map((n) => `<small>${esc(n)}</small>`).join("")}</div></div>` + (count ? `<div class="fn-scroll"><table class="fn-table"><thead><tr><th scope="col">Name now</th><th scope="col">Better name</th><th scope="col">What the form contains</th><th scope="col">Where</th></tr></thead><tbody>${rows}</tbody></table></div><p style="margin-top:12px;font-size:12px;color:var(--text-secondary)">To change a name, use the Form Name Fixer plugin in WordPress. A website cannot be changed from here.</p>` : "");
+      }
+      document.addEventListener("DOMContentLoaded", () => {
+        document.getElementById("fnProject").addEventListener("change", (e) => { formsProject = e.target.value; loadForms(); });
+        document.getElementById("formNameForm").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const button = document.getElementById("fnSubmit");
+          button.disabled = true;
+          const fd = new FormData();
+          fd.append("action", "start");
+          fd.append("website_url", document.getElementById("fnUrl").value.trim());
+          fd.append("use_sitemap", "auto");
+          try {
+            const d = await (await fetch(API_URL, { method: "POST", body: fd })).json();
+            if (!d.success) return toast("Could not start", d.error, "error");
+            formsProject = d.data.project_id;
+            await loadProjects();
+            openForms();
+          } catch (err) {
+            toast("Network Error", err.message, "error");
+          } finally {
+            button.disabled = false;
+          }
+        });
+      });
 
       let lastScrollY = 0;
       window.addEventListener("scroll", () => {
@@ -1816,7 +1924,11 @@
         if (event.key === "Escape") closeSettings();
       });
 
-      document.addEventListener("DOMContentLoaded", loadProjects);
+      document.addEventListener("DOMContentLoaded", async () => {
+        await loadProjects();
+        const view = location.hash.slice(1);
+        if (["forms", "history", "analytics"].includes(view)) showView(view);
+      });
       async function loadProjects() {
         try {
           const response = await fetch(API_URL + "?action=list", {headers:{"Accept":"application/json"}});

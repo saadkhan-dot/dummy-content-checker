@@ -6,6 +6,8 @@
  * Fails closed with HTTP 503 if credentials are not configured.
  */
 
+require_once __DIR__ . '/public_mode_helper.php';
+
 function _readAuthEnvVar(string $name): string {
     $val = getenv($name);
     if ($val === false || $val === '') {
@@ -43,6 +45,12 @@ function _extractBasicAuthCredentials(): array {
  */
 function requireHttpBasicAuth(bool $jsonError = false): void {
     if (PHP_SAPI === 'cli') {
+        return;
+    }
+
+    // Public mode replaces the password with a separate view for each browser.
+    if (isPublicMode()) {
+        publicVisitorId();
         return;
     }
 
