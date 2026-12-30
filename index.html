@@ -1872,7 +1872,7 @@
           const now = f.name ? esc(f.name) : f.state === "unknown" ? "Not visible" : "No name";
           const next = f.state === "good" ? "Keep this name" : f.suggestion ? `<span class="fn-new">${esc(f.suggestion)}</span>` : "No suggestion";
           const clues = [f.heading && `Heading: ${f.heading}`, f.button && `Button: ${f.button}`, f.fields.length && `Fields: ${f.fields.join(", ")}`].filter(Boolean).map((c) => esc(c)).join("<br>");
-          return `<tr><td><span class="${f.state === "bad" ? "fn-bad" : ""}">${now}</span><small>${esc(f.problem)}</small></td><td>${next}<small>${esc(f.reason)}</small></td><td>${clues}</td><td>${f.pages.slice(0, 3).map(link).join("<br>")}${f.pages.length > 3 ? `<small>and ${f.pages.length - 3} more</small>` : ""}</td></tr>`;
+          return `<tr><td><span class="${f.state === "bad" ? "fn-bad" : ""}">${now}</span>${f.problem ? `<small>${esc(f.problem)}</small>` : ""}</td><td>${next}${f.reason ? `<small>${esc(f.reason)}</small>` : ""}</td><td>${clues}</td><td>${f.pages.slice(0, 3).map(link).join("<br>")}${f.pages.length > 3 ? `<small>and ${f.pages.length - 3} more</small>` : ""}</td></tr>`;
         }).join("");
         return `<div class="dc-verdict dc-${color}"><div>${head}${notes.map((n) => `<small>${esc(n)}</small>`).join("")}</div></div>` + (count ? `<div class="fn-scroll"><table class="fn-table"><thead><tr><th scope="col">Name now</th><th scope="col">Better name</th><th scope="col">What the form contains</th><th scope="col">Where</th></tr></thead><tbody>${rows}</tbody></table></div><p style="margin-top:12px;font-size:12px;color:var(--text-secondary)">To change a name, use the Form Name Fixer plugin in WordPress. A website cannot be changed from here.</p>` : "");
       }
@@ -3118,7 +3118,7 @@
         if (t === null || t === undefined) return "";
         const d = document.createElement("div");
         d.textContent = String(t);
-        return d.innerHTML;
+        return d.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
       }
       function esc(t) {
         if (!t) return "Unnamed";
