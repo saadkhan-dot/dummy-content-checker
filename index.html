@@ -1782,6 +1782,7 @@
         historyPageSize = 6,
         recentPage = 1;
       const ACTIVE = new Set([
+        "queued",
         "initializing",
         "detecting_sitemap",
         "generating_sitemap",
@@ -1859,7 +1860,7 @@
         const count = d.forms.length;
         const pages = `${d.pages_checked} ${d.pages_checked === 1 ? "page" : "pages"} read`;
         let color = "amber";
-        let head = "Checking…";
+        let head = d.status === "queued" ? "Waiting for another scan to finish. It will start by itself." : "Checking…";
         if (d.status === "failed") head = "This check did not finish";
         else if (bad) { color = "red"; head = `${bad} of ${count} ${count === 1 ? "form needs" : "forms need"} a better name`; }
         else if (!running && !count) head = "No forms found";
@@ -2154,6 +2155,15 @@
       }
       function buildBadge(s) {
         const m = {
+          queued: {
+            t: "Waiting",
+            lBg: "#F0F2F9",
+            lB: "#C4C1FF",
+            lC: "#635bff",
+            dBg: "rgba(99,91,255,0.1)",
+            dB: "rgba(99,91,255,0.22)",
+            dC: "#a8b2e8",
+          },
           initializing: {
             t: "Initializing",
             lBg: "#F0F2F9",

@@ -5,8 +5,9 @@
  * Because anyone can then open the site, each browser sees only its own scans, and scans are limited.
  */
 
-const PUBLIC_MAX_ACTIVE = 2;
-const PUBLIC_MAX_PER_HOUR = 30;
+/** Scans that may be unfinished at once. The worker runs SCAN_SLOTS of them; the rest wait. */
+const PUBLIC_MAX_ACTIVE = 20;
+const PUBLIC_MAX_PER_HOUR = 100;
 
 function isPublicMode(): bool {
     return getenv('APP_PUBLIC') === '1';
@@ -38,7 +39,7 @@ function publicOwnsProject(?array $project): bool {
 /** Reason a new scan cannot start now, or '' after counting it. */
 function publicScanBlocked(string $dataDir, int $active): string {
     if ($active >= PUBLIC_MAX_ACTIVE) {
-        return 'Other scans are running. Please try again in a minute.';
+        return 'Too many scans are waiting. Please try again in a few minutes.';
     }
     $file = fopen($dataDir . '/public_scans.json', 'c+');
     if (!$file || !flock($file, LOCK_EX)) {

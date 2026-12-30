@@ -54,6 +54,7 @@ if (!defined('WORKER_STALE_THRESHOLD')) {
 }
 if (!defined('ACTIVE_SCAN_STATUSES')) {
     define('ACTIVE_SCAN_STATUSES', [
+        'queued',
         'initializing',
         'detecting_sitemap',
         'generating_sitemap',

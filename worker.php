@@ -10,6 +10,7 @@ require_once __DIR__ . '/includes/checker_helper.php';
 require_once __DIR__ . '/includes/dummy_content_helper.php';
 require_once __DIR__ . '/includes/form_name_helper.php';
 require_once __DIR__ . '/includes/wordpress_helper.php';
+require_once __DIR__ . '/includes/scan_queue_helper.php';
 
 // Set up error logging
 ini_set('display_errors', 0);
@@ -86,7 +87,9 @@ maybeUpdateHeartbeat($projectId, true);
 
 try {
     // --- STEP 1: URL DISCOVERY ---
-    updateProjectStatus($projectId, 'detecting_sitemap');
+    if (waitForScanSlot($projectId, 'detecting_sitemap') === 'abort') {
+        exit(0);
+    }
     $urls = [];
 
     // Shared responsive pause/abort check callback for crawler and retry backoffs.
@@ -101,8 +104,9 @@ try {
             }
             $currentProject = $currentRes['data'];
             if (($currentProject['status'] ?? null) === 'paused') {
-                maybeUpdateHeartbeat($projectId, false);
-                sleep(2);
+                if (waitForScanSlot($projectId, 'checking') === 'abort') {
+                    return 'abort';
+                }
                 continue;
             }
             if (in_array($currentProject['status'] ?? null, ['failed', 'deleted'], true)) {
@@ -281,8 +285,9 @@ try {
             }
             $st = $currentRes['data']['status'] ?? null;
             if ($st === 'paused') {
-                maybeUpdateHeartbeat($projectId, false);
-                sleep(2);
+                if (waitForScanSlot($projectId, 'checking') === 'abort') {
+                    return 'abort';
+                }
                 continue;
             }
             if (in_array($st, ['failed', 'deleted'], true)) {
