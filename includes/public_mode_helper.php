@@ -13,10 +13,39 @@ function isPublicMode(): bool {
     return getenv('APP_PUBLIC') === '1';
 }
 
-/** Random id for this browser, kept in a cookie that scripts and other sites cannot use. */
+/**
+ * Address of the always-on page (APP_FRONTEND_URL), or ''.
+ * This server sleeps when idle on a free plan, so the page is hosted apart from it.
+ */
+function publicFrontendUrl(): string {
+    $url = rtrim((string)getenv('APP_FRONTEND_URL'), '/');
+    return isPublicMode() && preg_match('#^https?://[a-z0-9.-]+(:\d+)?$#i', $url) ? $url : '';
+}
+
+/** Lets only that page call the API from another address. */
+function sendFrontendCorsHeaders(): void {
+    $frontend = publicFrontendUrl();
+    header('Vary: Origin');
+    if ($frontend !== '' && ($_SERVER['HTTP_ORIGIN'] ?? '') === $frontend) {
+        header('Access-Control-Allow-Origin: ' . $frontend);
+        header('Access-Control-Allow-Methods: GET, POST');
+        header('Access-Control-Allow-Headers: X-Checker-Visitor');
+        header('Access-Control-Expose-Headers: Content-Disposition');
+        header('Access-Control-Max-Age: 600');
+    }
+}
+
+/**
+ * Random id for this browser. The always-on page sends it as a header, because browsers
+ * block its cookies here; otherwise it is a cookie that scripts and other sites cannot use.
+ */
 function publicVisitorId(): string {
     static $id = null;
     if ($id === null) {
+        $sent = $_SERVER['HTTP_X_CHECKER_VISITOR'] ?? '';
+        if (is_string($sent) && preg_match('/^[a-f0-9]{32}$/', $sent)) {
+            return $id = $sent;
+        }
         $id = $_COOKIE['checker_visitor'] ?? '';
         if (!is_string($id) || !preg_match('/^[a-f0-9]{32}$/', $id)) {
             $id = bin2hex(random_bytes(16));

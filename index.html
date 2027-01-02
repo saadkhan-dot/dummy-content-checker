@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Dummy Content Checker</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232aa876'/%3E%3Cpath d='M9 17l5 5 10-12' fill='none' stroke='%23fff' stroke-width='3.5'/%3E%3C/svg%3E" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -1550,6 +1551,14 @@
         .scan-panel form > .wp-key-field,.scan-panel form > #submitBtn { grid-column:auto;grid-row:auto; }
         .dc-types { grid-template-columns:repeat(2,minmax(0,1fr)); }
       }
+      .wake-notice { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 9998; display: flex; align-items: center; gap: 12px; width: max-content; max-width: min(560px, calc(100vw - 32px)); padding: 14px 18px; border-radius: 12px; border: 1px solid #2aa876; background: #0c1a16; color: #e8f6f0; font-size: 14px; line-height: 1.45; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); }
+      .wake-notice[hidden], .wake-notice button[hidden] { display: none; }
+      .wake-dot { width: 10px; height: 10px; border-radius: 50%; background: #34d399; flex-shrink: 0; animation: wakePulse 1.2s ease-in-out infinite alternate; }
+      .wake-notice.is-failed { border-color: #fb7185; }
+      .wake-notice.is-failed .wake-dot { background: #fb7185; animation: none; }
+      .wake-notice button { padding: 7px 12px; border: 0; border-radius: 8px; background: #2aa876; color: #04130d; font: inherit; font-weight: 700; cursor: pointer; white-space: nowrap; }
+      @keyframes wakePulse { to { opacity: 0.25; } }
+      @media (prefers-reduced-motion: reduce) { .wake-dot { animation: none; } }
     </style>
   </head>
   <body>
@@ -1763,12 +1772,103 @@
       </div>
     </div>
 
+    <div id="wakeNotice" class="wake-notice" role="status" hidden>
+      <span class="wake-dot" aria-hidden="true"></span>
+      <span data-wake-text></span>
+      <button type="button" onclick="loadProjects()" hidden>Try again</button>
+    </div>
+
     <div id="toast-container" style="position:fixed;bottom:24px;right:24px;z-index:9999;display:flex;flex-direction:column;gap:8px;pointer-events:none;"></div>
 
     <script>
-      const API_URL = location.protocol === "file:"
-        ? "http://127.0.0.1:8000/api.php"
-        : new URL("api.php", location.href).toString();
+      // build-page.sh fills this in when the page is hosted apart from the scanner.
+      const API_BASE = "";
+      const API_URL = API_BASE
+        ? API_BASE + "/api.php"
+        : location.protocol === "file:"
+          ? "http://127.0.0.1:8000/api.php"
+          : new URL("api.php", location.href).toString();
+
+      // The free scanner server sleeps when nobody uses it. Until it answers, requests wait
+      // here and the page says what is happening, instead of showing a 502 error.
+      const WAKE_LIMIT = 4 * 60 * 1000;
+      const AWAKE_FOR = 10 * 60 * 1000;
+      let lastAnswer = 0;
+      let waking = null;
+
+      function visitorId() {
+        let id = "";
+        try { id = localStorage.getItem("checker_visitor") || ""; } catch (e) {}
+        if (!/^[a-f0-9]{32}$/.test(id)) {
+          id = visitorId.id || [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+          try { localStorage.setItem("checker_visitor", id); } catch (e) {}
+        }
+        return (visitorId.id = id);
+      }
+
+      function showWake(state) {
+        const box = document.getElementById("wakeNotice");
+        if (!box) return;
+        box.hidden = !state;
+        box.classList.toggle("is-failed", state === "failed");
+        box.querySelector("[data-wake-text]").textContent = state === "failed"
+          ? "The scanner did not start. Please try again."
+          : "Starting the scanner. This takes about a minute. You can fill in the form now, and your scan will begin by itself.";
+        box.querySelector("button").hidden = state !== "failed";
+      }
+
+      function wakeServer() {
+        if (waking) return waking;
+        waking = (async () => {
+          const began = Date.now();
+          const notice = setTimeout(() => showWake("starting"), 1500);
+          try {
+            while (Date.now() - began < WAKE_LIMIT) {
+              const stop = new AbortController();
+              const limit = setTimeout(() => stop.abort(), 45000);
+              try {
+                const res = await fetch(API_URL + "?action=ping", { signal: stop.signal, cache: "no-store" });
+                if (res.ok && (await res.json()).success) {
+                  lastAnswer = Date.now();
+                  showWake("");
+                  return;
+                }
+              } catch (e) {
+                // Not awake yet.
+              } finally {
+                clearTimeout(limit);
+              }
+              await new Promise((next) => setTimeout(next, 2500));
+            }
+            showWake("failed");
+            throw new Error("The scanner did not start. Please try again in a minute.");
+          } finally {
+            clearTimeout(notice);
+            waking = null;
+          }
+        })();
+        return waking;
+      }
+
+      async function apiFetch(url, options = {}) {
+        if (!API_BASE) return fetch(url, options);
+        const send = () => fetch(url, { ...options, headers: { ...(options.headers || {}), "X-Checker-Visitor": visitorId() } });
+        if (waking || Date.now() - lastAnswer > AWAKE_FOR) await wakeServer();
+        const asleep = (res) => [502, 503, 504].includes(res.status);
+        let res = null;
+        try {
+          res = await send();
+        } catch (e) {
+          if ((options.method || "GET") !== "GET") throw e;
+        }
+        // Only repeat requests that change nothing.
+        if ((!res || asleep(res)) && (options.method || "GET") === "GET") {
+          await wakeServer();
+          res = await send();
+        }
+        if (!asleep(res)) lastAnswer = Date.now();
+        return res;
+      }
       let allProjects = [],
         visibleLogs = new Set(),
         visibleFindings = new Set(),
@@ -1842,7 +1942,7 @@
         const id = formsProject;
         const box = document.getElementById("fnResult");
         try {
-          const d = await (await fetch(`${API_URL}?action=forms&project_id=${encodeURIComponent(id)}`)).json();
+          const d = await (await apiFetch(`${API_URL}?action=forms&project_id=${encodeURIComponent(id)}`)).json();
           if (id !== formsProject) return;
           if (!d.success) {
             box.innerHTML = `<div class="dc-verdict dc-amber"><div>${esc(d.error)}</div></div>`;
@@ -1888,7 +1988,7 @@
           fd.append("website_url", document.getElementById("fnUrl").value.trim());
           fd.append("use_sitemap", "auto");
           try {
-            const d = await (await fetch(API_URL, { method: "POST", body: fd })).json();
+            const d = await (await apiFetch(API_URL, { method: "POST", body: fd })).json();
             if (!d.success) return toast("Could not start", d.error, "error");
             formsProject = d.data.project_id;
             await loadProjects();
@@ -1932,7 +2032,7 @@
       });
       async function loadProjects() {
         try {
-          const response = await fetch(API_URL + "?action=list", {headers:{"Accept":"application/json"}});
+          const response = await apiFetch(API_URL + "?action=list", {headers:{"Accept":"application/json"}});
           if (!response.ok) throw new Error(`API returned HTTP ${response.status}`);
           const d = await response.json();
           if (!d.success) return;
@@ -1950,7 +2050,7 @@
           const status = document.getElementById("connectionStatus");
           if (status) {
             status.style.display = "block";
-            status.innerHTML = `<strong>Couldn’t connect to the scan service.</strong> ${location.protocol === "file:" ? "Open this project through PHP (for example, http://127.0.0.1:8000), not by opening index.html directly." : "Check that the PHP server is running and api.php is reachable."} <span style="color:var(--text-tertiary)">${esc(e.message)}</span>`;
+            status.innerHTML = `<strong>Couldn’t connect to the scan service.</strong> ${location.protocol === "file:" ? "Open this project through PHP (for example, http://127.0.0.1:8000), not by opening index.html directly." : "Refresh the page to try again."} <span style="color:var(--text-tertiary)">${esc(e.message)}</span>`;
           }
         }
       }
@@ -2074,7 +2174,7 @@
         fd.append("action", "recheck");
         fd.append("project_id", id);
         try {
-          const d = await (await fetch(API_URL, { method: "POST", body: fd })).json();
+          const d = await (await apiFetch(API_URL, { method: "POST", body: fd })).json();
           if (!d.success) return toast("Could not start", d.error, "error");
           visibleFindings.delete(id);
           toast("Checking again", "The result will update here.", "success");
@@ -2356,7 +2456,7 @@
           fd.append("action", action);
           fd.append("project_id", id);
           const d = await (
-            await fetch(API_URL, { method: "POST", body: fd })
+            await apiFetch(API_URL, { method: "POST", body: fd })
           ).json();
           if (d.success) {
             toast(action, "Scan " + action + "d successfully", "info");
@@ -2380,7 +2480,7 @@
             btn.innerHTML =
               '<i class="fas fa-spinner fa-spin"></i> Initiating…';
             const d = await (
-              await fetch(API_URL, { method: "POST", body: fd })
+              await apiFetch(API_URL, { method: "POST", body: fd })
             ).json();
             if (d.success) {
               toast("Scan Initiated", d.data.message, "success");
@@ -2397,7 +2497,7 @@
               }
             } else toast("Request Denied", d.error, "error");
           } catch (e) {
-            toast("Connection Failed", location.protocol === "file:" ? "Run the site through PHP at http://127.0.0.1:8000; PHP APIs cannot run from a file preview." : "Could not reach api.php. Confirm the PHP server is running.", "error");
+            toast("Connection Failed", location.protocol === "file:" ? "Run the site through PHP at http://127.0.0.1:8000; PHP APIs cannot run from a file preview." : "The scanner did not answer. Please try again in a minute.", "error");
           } finally {
             btn.disabled = false;
             btn.innerHTML = orig;
@@ -2462,7 +2562,7 @@
         const container = document.getElementById("findings-" + id);
         if (!container) return;
         try {
-          const resp = await fetch(
+          const resp = await apiFetch(
             API_URL + "?action=status&project_id=" + encodeURIComponent(id),
             { headers: { Accept: "application/json" } },
           );
@@ -3078,7 +3178,7 @@
       async function loadLogs(id) {
         try {
           const d = await (
-            await fetch(API_URL + "?action=logs&project_id=" + id + "&limit=20")
+            await apiFetch(API_URL + "?action=logs&project_id=" + id + "&limit=20")
           ).json();
           if (!d.success || !d.data.logs.length) return;
           const el = document.getElementById("logs-" + id);
@@ -3105,7 +3205,7 @@
           fd.append("action", "delete");
           fd.append("project_id", id);
           const d = await (
-            await fetch(API_URL, { method: "POST", body: fd })
+            await apiFetch(API_URL, { method: "POST", body: fd })
           ).json();
           if (d.success) {
             toast("Deleted", "Project removed from registry", "info");
@@ -3118,11 +3218,21 @@
           }
         } catch (e) {}
       }
-      function exportResults(id, fmt) {
-        window.open(
-          API_URL + "?action=export&project_id=" + id + "&format=" + fmt,
-          "_blank",
-        );
+      async function exportResults(id, fmt) {
+        try {
+          const res = await apiFetch(API_URL + "?action=export&project_id=" + encodeURIComponent(id) + "&format=" + fmt);
+          if (!res.ok) throw new Error("The file could not be made. Please run the scan again.");
+          const name = /filename="?([^"]+)"?/.exec(res.headers.get("Content-Disposition") || "");
+          const link = document.createElement("a");
+          link.href = URL.createObjectURL(await res.blob());
+          link.download = name ? name[1] : "results." + fmt;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+        } catch (e) {
+          toast("Download failed", e.message, "error");
+        }
       }
       function escapeHtml(t) {
         if (t === null || t === undefined) return "";

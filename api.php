@@ -14,6 +14,17 @@ ob_start();
 
 try {
     require_once __DIR__ . '/includes/auth_helper.php';
+    sendFrontendCorsHeaders();
+
+    // The always-on page asks this until the server has woken up.
+    if (($_GET['action'] ?? '') === 'ping') {
+        ob_end_clean();
+        header('Content-Type: application/json');
+        header('Cache-Control: no-store');
+        echo '{"success":true}';
+        exit;
+    }
+
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'OPTIONS') {
         requireHttpBasicAuth(true);
     }
@@ -39,10 +50,10 @@ try {
     // Clean output buffer
     ob_end_clean();
 
-    // Now set headers (same-origin policy enforced; no wildcard CORS headers)
+    // Now set headers (no wildcard CORS headers; see sendFrontendCorsHeaders)
     header('Content-Type: application/json');
 
-    // Handle OPTIONS requests cleanly without exposing cross-origin access or running actions
+    // Handle OPTIONS requests without running actions
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
         http_response_code(204);
         header('Allow: GET, POST, DELETE');
