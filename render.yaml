@@ -11,3 +11,17 @@ services:
         generateValue: true
       - key: APP_DATA_DIR
         value: /data
+      - key: APP_PUBLIC
+        value: "1"
+      # Address of the always-on page below.
+      - key: APP_FRONTEND_URL
+        value: https://dummy-content-checker-app.onrender.com
+  # The page itself. It never sleeps, so visitors do not get a 502 while the scanner wakes up.
+  - type: web
+    name: dummy-content-checker-app
+    runtime: static
+    buildCommand: sh build-page.sh
+    staticPublishPath: public
+    envVars:
+      - key: API_BASE
+        value: https://dummy-content-checker-oafs.onrender.com

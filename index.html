@@ -2026,9 +2026,12 @@
       });
 
       document.addEventListener("DOMContentLoaded", async () => {
-        await loadProjects();
         const view = location.hash.slice(1);
         if (["forms", "history", "analytics"].includes(view)) showView(view);
+        await loadProjects();
+        // The visitor may have changed tab while the scanner was starting.
+        if (location.hash === "#forms") openForms();
+        if (location.hash === "#analytics") renderAnalytics(allProjects);
       });
       async function loadProjects() {
         try {
